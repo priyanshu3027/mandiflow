@@ -1,0 +1,78 @@
+resources:
+  jobs:
+    mandiflow_refine:
+      name: mandiflow-refine
+      description: >-
+        Refines one arrival date of mandi prices from the landing zone through
+        bronze, silver and gold. Started by the Data Factory pipeline
+        pl_mandi_prices_daily. Can be run again for any date.
+
+      # Runs for different dates write to the same dimension tables, so they
+      # take turns instead of running side by side.
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+
+      parameters:
+        - name: arrival_date
+          default: ""
+        - name: landing_run
+          default: ""
+        - name: landing_root
+          default: ${var.landing_root}
+        - name: catalog
+          default: ${var.catalog}
+        - name: max_reject_ratio
+          default: "0.2"
+        - name: max_duplicate_ratio
+          default: "0.05"
+
+      environments:
+        - environment_key: mandiflow
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
+
+      tasks:
+        - task_key: bronze
+          description: Landed API pages to bronze, as received.
+          environment_key: mandiflow
+          python_wheel_task:
+            package_name: mandiflow
+            entry_point: bronze
+            parameters: &layer_parameters
+              - --arrival-date
+              - "{{job.parameters.arrival_date}}"
+              - --landing-root
+              - "{{job.parameters.landing_root}}"
+              - --landing-run
+              - "{{job.parameters.landing_run}}"
+              - --catalog
+              - "{{job.parameters.catalog}}"
+              - --max-reject-ratio
+              - "{{job.parameters.max_reject_ratio}}"
+              - --max-duplicate-ratio
+              - "{{job.parameters.max_duplicate_ratio}}"
+              - --run-id
+              - "{{job.run_id}}"
+
+        - task_key: silver
+          description: Schema enforcement, validation, unit standardisation, de-duplication, MERGE.
+          depends_on:
+            - task_key: bronze
+          environment_key: mandiflow
+          python_wheel_task:
+            package_name: mandiflow
+            entry_point: silver
+            parameters: *layer_parameters
+
+        - task_key: gold
+          description: Star schema, dimensions and the daily price fact.
+          depends_on:
+            - task_key: silver
+          environment_key: mandiflow
+          python_wheel_task:
+            package_name: mandiflow
+            entry_point: gold
+            parameters: *layer_parameters
