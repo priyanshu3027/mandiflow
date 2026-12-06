@@ -221,6 +221,33 @@ Of the 21,970 records, 42 were quarantined (all `PRICE_BELOW_FLOOR`), and 327 qu
 - **Day sizes**: from 7,735 quotes on Sunday 15 November to 24,600 on Monday 12 October. A Sunday averages 12,100 quotes, a Thursday 22,400.
 - **Re-run**: 4 December was in the range, so it was loaded a third time, after 58 other days had been merged into the same tables. Again nothing was inserted, updated or deleted.
 
+## Power BI report
+
+[`powerbi/MandiFlow.pbip`](powerbi/MandiFlow.pbip) is a Power BI project: the semantic model is stored as TMDL and the report as JSON, so both are versioned and reviewed like the rest of the code. The model imports the gold star schema from a Databricks SQL warehouse, with the fact related to its four dimensions. The fact table's columns are hidden, so every number in the report comes from a measure.
+
+The pictures show the sixty days above.
+
+![Price trends: cards, daily price with its 7-day average, price by region and by state](docs/powerbi-price-trends.png)
+
+**Price trends** follows one commodity, here onion: the daily average modal price with its 7-day average, the same by region, and the average by state. Both pages can be narrowed by date, state and region.
+
+![Volatility: commodities ranked by volatility, a state by commodity heat map and a table of every commodity](docs/powerbi-volatility.png)
+
+**Volatility** ranks the 15 most quoted commodities by how much their price moved, breaks the 8 most quoted down by state, and lists every commodity with its price, change and volatility.
+
+| Measure | What it returns |
+| --- | --- |
+| `Avg Modal Price` | Mean modal price, in rupees per quintal |
+| `Avg Modal Price 7D` | The same over the seven days ending on the last day that has prices |
+| `Latest Price` | Mean modal price on the last day that has prices |
+| `Price Change %` | Change from the first to the last day that has prices |
+| `Price Volatility %` | Standard deviation of the daily mean price as a share of its mean; blank for fewer than five days |
+| `Price Quotes`, `Markets Reporting`, `Commodities Traded`, `Days Reported` | Coverage counts |
+
+The report counts 314 commodities where the pipeline counts 315. The source spells one of them both `kutki` and `Kutki`; silver keeps the source's casing, and Power BI compares text without regard to case.
+
+To open it, set the three parameters (*Transform data > Edit parameters*) to your workspace host, the HTTP path of a SQL warehouse and the catalog name, then refresh.
+
 ## Tests and CI
 
 ```bash
@@ -256,6 +283,11 @@ databricks/
     jobs.py                  Task entry points and quality gates
     reference.py             State names, regions, price floor
   tests/
+powerbi/
+  MandiFlow.pbip             Open this in Power BI Desktop
+  MandiFlow.SemanticModel/   Tables, relationships and measures (TMDL)
+  MandiFlow.Report/          Pages and visuals (JSON)
+docs/                        Report screenshots
 ```
 
 ## Deploying it

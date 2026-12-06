@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "MandiFlow"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "ca3d650c-d0ad-58fe-b90d-e03b0a3ee6b0"
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "version": "1.1.0",
+  "diagrams": [
+    {
+      "ordinal": 0,
+      "scrollPosition": {
+        "x": 0,
+        "y": 0
+      },
+      "nodes": [
+        {
+          "location": {
+            "x": 347.08363465516425,
+            "y": 310.84576410245541
+          },
+          "nodeIndex": "Prices",
+          "nodeLineageTag": "037404e2-7b92-5fdc-89ed-f3524f11a112",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 0
+        },
+        {
+          "location": {
+            "x": 264.23038381968161,
+            "y": -50
+          },
+          "nodeIndex": "Calendar",
+          "nodeLineageTag": "ba172adf-b1ee-5226-b622-722b929303e3",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 0
+        },
+        {
+          "location": {
+            "x": 638.8716302267394,
+            "y": 125.58895171500217
+          },
+          "nodeIndex": "Commodity",
+          "nodeLineageTag": "c60d7269-78a1-5df2-b30a-4853b8830aba",
+          "size": {
+            "height": 176,
+            "width": 234
+          },
+          "zIndex": 0
+        },
+        {
+          "location": {
+            "x": 454.44146565683315,
+            "y": 661.93951649562564
+          },
+          "nodeIndex": "Geography",
+          "nodeLineageTag": "a4ba462f-c059-53e8-8ffd-ed27e1b681a8",
+          "size": {
+            "height": 200,
+            "width": 234
+          },
+          "zIndex": 0
+        },
+        {
+          "location": {
+            "x": 50,
+            "y": 305.72198523448606
+          },
+          "nodeIndex": "Market",
+          "nodeLineageTag": "e5690e88-fc80-5e74-86f6-1f3926f1fc61",
+          "size": {
+            "height": 176,
+            "width": 234
+          },
+          "zIndex": 0
+        }
+      ],
+      "name": "All tables",
+      "zoomValue": 100,
+      "pinKeyFieldsToTop": false,
+      "showExtraHeaderInfo": false,
+      "hideKeyFieldsWhenCollapsed": false,
+      "tablesLocked": false
+    }
+  ],
+  "selectedDiagram": "All tables",
+  "defaultDiagram": "All tables"
+}

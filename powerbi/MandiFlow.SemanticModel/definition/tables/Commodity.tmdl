@@ -1,0 +1,56 @@
+/// One row per commodity, variety and grade.
+table Commodity
+	lineageTag: c60d7269-78a1-5df2-b30a-4853b8830aba
+
+	column 'Commodity Key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 2915c144-8fff-5538-979d-9b65da00d317
+		summarizeBy: none
+		sourceColumn: Commodity Key
+
+		annotation SummarizationSetBy = Automatic
+
+	column Commodity
+		dataType: string
+		lineageTag: 3b1a31a4-5479-591d-ac5d-bbe5b95158e6
+		summarizeBy: none
+		sourceColumn: Commodity
+
+		annotation SummarizationSetBy = Automatic
+
+	column Variety
+		dataType: string
+		lineageTag: 41ae6b97-ed0b-5862-a768-05758d689600
+		summarizeBy: none
+		sourceColumn: Variety
+
+		annotation SummarizationSetBy = Automatic
+
+	column Grade
+		dataType: string
+		lineageTag: 751cfbae-7380-50fb-a1be-d26f749a6d4e
+		summarizeBy: none
+		sourceColumn: Grade
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Commodity = m
+		mode: import
+		source =
+				let
+				    Source = Databricks.Catalogs(DatabricksHost, DatabricksHttpPath, [Catalog = null, Database = null, EnableAutomaticProxyDiscovery = null]),
+				    Catalog = Source{[Name = CatalogName, Kind = "Database"]}[Data],
+				    Gold = Catalog{[Name = "gold", Kind = "Schema"]}[Data],
+				    Data = Gold{[Name = "dim_commodity", Kind = "Table"]}[Data],
+				    Selected = Table.SelectColumns(Data, {"commodity_key", "commodity", "variety", "grade"}),
+				    Typed = Table.TransformColumnTypes(Selected, {{"commodity_key", Int64.Type}, {"commodity", type text}, {"variety", type text}, {"grade", type text}}),
+				    Renamed = Table.RenameColumns(Typed, {{"commodity_key", "Commodity Key"}, {"commodity", "Commodity"}, {"variety", "Variety"}, {"grade", "Grade"}})
+				in
+				    Renamed
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

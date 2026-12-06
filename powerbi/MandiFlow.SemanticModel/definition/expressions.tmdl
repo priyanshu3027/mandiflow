@@ -1,0 +1,15 @@
+expression DatabricksHost = "<workspace>.azuredatabricks.net" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 557b54f9-73ff-50e0-9d5e-0abb4caa74bf
+
+	annotation PBI_ResultType = Text
+
+expression DatabricksHttpPath = "/sql/1.0/warehouses/<warehouse-id>" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 16708c23-ba82-5085-bfac-627c255477bc
+
+	annotation PBI_ResultType = Text
+
+expression CatalogName = "mandiflow" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 6a276f85-b209-5fa8-824a-bebf8205a906
+
+	annotation PBI_ResultType = Text
+

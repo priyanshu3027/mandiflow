@@ -1,0 +1,140 @@
+/// One row per day. Fiscal year runs April to March; crop seasons are Kharif, Rabi and Zaid.
+table Calendar
+	lineageTag: ba172adf-b1ee-5226-b622-722b929303e3
+	dataCategory: Time
+
+	column 'Date Key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 6e2c84eb-4ff2-52db-af10-a32561b67a89
+		summarizeBy: none
+		sourceColumn: Date Key
+
+		annotation SummarizationSetBy = Automatic
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: Short Date
+		lineageTag: 9a63a5ce-bee1-598e-9621-2774be8b4134
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: dbfd85e6-ec6a-5f31-9049-7fa9ec8f029d
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	column Quarter
+		dataType: int64
+		formatString: 0
+		lineageTag: dd521707-1585-57a0-8662-f4701560db3e
+		summarizeBy: none
+		sourceColumn: Quarter
+
+		annotation SummarizationSetBy = Automatic
+
+	column Month
+		dataType: int64
+		formatString: 0
+		lineageTag: 95724553-06d0-50db-a635-79c6893721a3
+		summarizeBy: none
+		sourceColumn: Month
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Month Name'
+		dataType: string
+		lineageTag: a818d5ab-58ab-5432-bb84-66460b38b9fe
+		summarizeBy: none
+		sourceColumn: Month Name
+		sortByColumn: Month
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Year Month'
+		dataType: string
+		lineageTag: 6c77c9a8-54d3-5db6-80da-045297c32fe8
+		summarizeBy: none
+		sourceColumn: Year Month
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Day of Week'
+		dataType: int64
+		formatString: 0
+		lineageTag: 4280cd18-1840-5185-a780-602f1f67116f
+		summarizeBy: none
+		sourceColumn: Day of Week
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Day Name'
+		dataType: string
+		lineageTag: 22a38754-b8a4-514b-8f5c-6201640e85a3
+		summarizeBy: none
+		sourceColumn: Day Name
+		sortByColumn: 'Day of Week'
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Week of Year'
+		dataType: int64
+		formatString: 0
+		lineageTag: 2d79cdc2-e503-5a3d-9824-83bf6d326f2e
+		summarizeBy: none
+		sourceColumn: Week of Year
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Is Weekend'
+		dataType: boolean
+		lineageTag: 66ede70f-15a2-50ac-99f1-9f85046228fe
+		summarizeBy: none
+		sourceColumn: Is Weekend
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Fiscal Year'
+		dataType: string
+		lineageTag: 873b3cb1-59ec-57e8-893b-64e93b6e3edd
+		summarizeBy: none
+		sourceColumn: Fiscal Year
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Crop Season'
+		dataType: string
+		lineageTag: d68eedde-1794-5c8d-975f-b46a9dd496d7
+		summarizeBy: none
+		sourceColumn: Crop Season
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Calendar = m
+		mode: import
+		source =
+				let
+				    Source = Databricks.Catalogs(DatabricksHost, DatabricksHttpPath, [Catalog = null, Database = null, EnableAutomaticProxyDiscovery = null]),
+				    Catalog = Source{[Name = CatalogName, Kind = "Database"]}[Data],
+				    Gold = Catalog{[Name = "gold", Kind = "Schema"]}[Data],
+				    Data = Gold{[Name = "dim_date", Kind = "Table"]}[Data],
+				    Selected = Table.SelectColumns(Data, {"date_key", "date", "year", "quarter", "month", "month_name", "year_month", "day_of_week", "day_name", "week_of_year", "is_weekend", "fiscal_year", "crop_season"}),
+				    Typed = Table.TransformColumnTypes(Selected, {{"date_key", Int64.Type}, {"date", type date}, {"year", Int64.Type}, {"quarter", Int64.Type}, {"month", Int64.Type}, {"month_name", type text}, {"year_month", type text}, {"day_of_week", Int64.Type}, {"day_name", type text}, {"week_of_year", Int64.Type}, {"is_weekend", type logical}, {"fiscal_year", type text}, {"crop_season", type text}}),
+				    Renamed = Table.RenameColumns(Typed, {{"date_key", "Date Key"}, {"date", "Date"}, {"year", "Year"}, {"quarter", "Quarter"}, {"month", "Month"}, {"month_name", "Month Name"}, {"year_month", "Year Month"}, {"day_of_week", "Day of Week"}, {"day_name", "Day Name"}, {"week_of_year", "Week of Year"}, {"is_weekend", "Is Weekend"}, {"fiscal_year", "Fiscal Year"}, {"crop_season", "Crop Season"}})
+				in
+				    Renamed
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,16 @@
+relationship d1c94cb0-88fe-5d4e-8816-6da4a0572ebc
+	fromColumn: Prices.'Date Key'
+	toColumn: Calendar.'Date Key'
+
+relationship ef4e5db6-aa01-5c8a-9676-19fa2390ed7e
+	fromColumn: Prices.'Market Key'
+	toColumn: Market.'Market Key'
+
+relationship 58cb610c-d1fc-5c8c-9c93-fdf1f7a102c5
+	fromColumn: Prices.'Geography Key'
+	toColumn: Geography.'Geography Key'
+
+relationship 40bbe7a0-7c97-552d-9662-6a3995df5539
+	fromColumn: Prices.'Commodity Key'
+	toColumn: Commodity.'Commodity Key'
+

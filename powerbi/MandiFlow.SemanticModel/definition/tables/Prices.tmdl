@@ -1,0 +1,214 @@
+/// Price of a commodity (variety, grade) in a market on a day, in rupees. Use the measures.
+table Prices
+	lineageTag: 037404e2-7b92-5fdc-89ed-f3524f11a112
+
+	/// Average modal (most common) price, in rupees per quintal.
+	measure 'Avg Modal Price' = AVERAGE ( Prices[Modal Price per Quintal] )
+		formatString: \₹#,0
+		displayFolder: Price
+		lineageTag: dc4e3b33-a5ed-558b-bdd5-0da79cb71c5b
+
+	/// Average of the lowest prices quoted, in rupees per quintal.
+	measure 'Avg Min Price' = AVERAGE ( Prices[Min Price per Quintal] )
+		formatString: \₹#,0
+		displayFolder: Price
+		lineageTag: 54624837-c6b6-51f6-b136-00a1577dcc93
+
+	/// Average of the highest prices quoted, in rupees per quintal.
+	measure 'Avg Max Price' = AVERAGE ( Prices[Max Price per Quintal] )
+		formatString: \₹#,0
+		displayFolder: Price
+		lineageTag: 1508590a-3234-5ca9-888c-f3f4f18b966d
+
+	/// Average modal price, in rupees per kilogram.
+	measure 'Avg Price per Kg' = AVERAGE ( Prices[Modal Price per Kg] )
+		formatString: \₹#,0.00
+		displayFolder: Price
+		lineageTag: e0d530e5-3407-590b-a22c-137b0b1b770e
+
+	/// Average gap between the highest and lowest price of a quote, in rupees per quintal.
+	measure 'Avg Price Spread' = AVERAGE ( Prices[Price Spread per Quintal] )
+		formatString: \₹#,0
+		displayFolder: Price
+		lineageTag: 36607801-11ff-5bee-9fd0-78b9e0dd44fe
+
+	/// Average modal price over the seven days ending on the last day that has prices.
+	measure 'Avg Modal Price 7D' =
+			VAR _LastDay = CALCULATE ( MAX ( Calendar[Date] ), Prices )
+			RETURN
+			    CALCULATE (
+			        [Avg Modal Price],
+			        DATESINPERIOD ( Calendar[Date], _LastDay, -7, DAY )
+			    )
+		formatString: \₹#,0
+		displayFolder: Trend
+		lineageTag: 242b4309-00d2-5a64-b187-2d5a8a75f919
+
+	/// Average modal price on the last day that has prices.
+	measure 'Latest Price' =
+			VAR _LastDay = LASTNONBLANK ( Calendar[Date], [Avg Modal Price] )
+			RETURN
+			    CALCULATE ( [Avg Modal Price], _LastDay )
+		formatString: \₹#,0
+		displayFolder: Trend
+		lineageTag: 0a446ad7-d8f7-513e-bfdd-7547b8701d10
+
+	/// Change in the average modal price from the first to the last day that has prices.
+	measure 'Price Change %' =
+			VAR _FirstDay = FIRSTNONBLANK ( Calendar[Date], [Avg Modal Price] )
+			VAR _LastDay = LASTNONBLANK ( Calendar[Date], [Avg Modal Price] )
+			VAR _FirstPrice = CALCULATE ( [Avg Modal Price], _FirstDay )
+			VAR _LastPrice = CALCULATE ( [Avg Modal Price], _LastDay )
+			RETURN
+			    DIVIDE ( _LastPrice - _FirstPrice, _FirstPrice )
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: Trend
+		lineageTag: d15a1172-e6c5-5833-8cc9-ec5175dc1eac
+
+	/// Coefficient of variation of the daily average modal price: its standard deviation as a share of its mean. Blank when fewer than five days have prices.
+	measure 'Price Volatility %' =
+			VAR _Daily =
+			    ADDCOLUMNS ( VALUES ( Calendar[Date] ), "@Price", [Avg Modal Price] )
+			VAR _Reported =
+			    FILTER ( _Daily, NOT ISBLANK ( [@Price] ) )
+			RETURN
+			    IF (
+			        COUNTROWS ( _Reported ) >= 5,
+			        DIVIDE ( STDEVX.P ( _Reported, [@Price] ), AVERAGEX ( _Reported, [@Price] ) )
+			    )
+		formatString: 0.0%
+		displayFolder: Trend
+		lineageTag: 42a255b2-dedb-5d7f-ae84-66eba65a8562
+
+	/// Number of price quotes.
+	measure 'Price Quotes' = COUNTROWS ( Prices )
+		formatString: #,0
+		displayFolder: Coverage
+		lineageTag: b3647f8e-bc3a-523b-b25d-2b75913bcaef
+
+	/// Number of markets that reported a price.
+	measure 'Markets Reporting' = DISTINCTCOUNT ( Prices[Market Key] )
+		formatString: #,0
+		displayFolder: Coverage
+		lineageTag: 35e02266-9ee4-5263-8565-e943c07973df
+
+	/// Number of commodities that have a price.
+	measure 'Commodities Traded' = CALCULATE ( DISTINCTCOUNT ( Commodity[Commodity] ), Prices )
+		formatString: #,0
+		displayFolder: Coverage
+		lineageTag: 79d87e45-9dab-52c9-ab36-5de7c8007608
+
+	/// Number of days that have a price.
+	measure 'Days Reported' = DISTINCTCOUNT ( Prices[Date Key] )
+		formatString: #,0
+		displayFolder: Coverage
+		lineageTag: 7d16d900-3775-5291-97a9-c72fcc6ef4dd
+
+	column 'Date Key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 6ade490b-2a98-57be-b3b5-e2ebce3c47a4
+		summarizeBy: none
+		sourceColumn: Date Key
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Market Key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: d8a7dda9-f9b5-595e-ab18-2d4ec73153c3
+		summarizeBy: none
+		sourceColumn: Market Key
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Geography Key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: e4e1ee70-1a89-556d-9d9d-93831395c154
+		summarizeBy: none
+		sourceColumn: Geography Key
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Commodity Key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 52d20340-5012-52fa-ab85-d9a6e650a841
+		summarizeBy: none
+		sourceColumn: Commodity Key
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Min Price per Quintal'
+		dataType: double
+		isHidden
+		formatString: #,0.00
+		lineageTag: 5761a38b-ec3f-565f-9a9b-a0e8aaebd860
+		summarizeBy: none
+		sourceColumn: Min Price per Quintal
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Max Price per Quintal'
+		dataType: double
+		isHidden
+		formatString: #,0.00
+		lineageTag: 71b3f589-e75c-56a0-9333-2cefa73ce757
+		summarizeBy: none
+		sourceColumn: Max Price per Quintal
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Modal Price per Quintal'
+		dataType: double
+		isHidden
+		formatString: #,0.00
+		lineageTag: 5e390207-8cbe-56c7-a3e0-7511352f9885
+		summarizeBy: none
+		sourceColumn: Modal Price per Quintal
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Modal Price per Kg'
+		dataType: double
+		isHidden
+		formatString: #,0.00
+		lineageTag: 30da72a5-b753-56e7-a544-437881f7cdd2
+		summarizeBy: none
+		sourceColumn: Modal Price per Kg
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Price Spread per Quintal'
+		dataType: double
+		isHidden
+		formatString: #,0.00
+		lineageTag: c615f40f-9ad1-5908-a311-b6d45775d706
+		summarizeBy: none
+		sourceColumn: Price Spread per Quintal
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Prices = m
+		mode: import
+		source =
+				let
+				    Source = Databricks.Catalogs(DatabricksHost, DatabricksHttpPath, [Catalog = null, Database = null, EnableAutomaticProxyDiscovery = null]),
+				    Catalog = Source{[Name = CatalogName, Kind = "Database"]}[Data],
+				    Gold = Catalog{[Name = "gold", Kind = "Schema"]}[Data],
+				    Data = Gold{[Name = "fact_daily_price", Kind = "Table"]}[Data],
+				    Selected = Table.SelectColumns(Data, {"date_key", "market_key", "geography_key", "commodity_key", "min_price_per_quintal", "max_price_per_quintal", "modal_price_per_quintal", "modal_price_per_kg", "price_spread_per_quintal"}),
+				    Typed = Table.TransformColumnTypes(Selected, {{"date_key", Int64.Type}, {"market_key", Int64.Type}, {"geography_key", Int64.Type}, {"commodity_key", Int64.Type}, {"min_price_per_quintal", type number}, {"max_price_per_quintal", type number}, {"modal_price_per_quintal", type number}, {"modal_price_per_kg", type number}, {"price_spread_per_quintal", type number}}),
+				    Renamed = Table.RenameColumns(Typed, {{"date_key", "Date Key"}, {"market_key", "Market Key"}, {"geography_key", "Geography Key"}, {"commodity_key", "Commodity Key"}, {"min_price_per_quintal", "Min Price per Quintal"}, {"max_price_per_quintal", "Max Price per Quintal"}, {"modal_price_per_quintal", "Modal Price per Quintal"}, {"modal_price_per_kg", "Modal Price per Kg"}, {"price_spread_per_quintal", "Price Spread per Quintal"}})
+				in
+				    Renamed
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,23 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+	sourceQueryCulture: en-IN
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation PBI_QueryOrder = ["DatabricksHost","DatabricksHttpPath","CatalogName","Calendar","Geography","Market","Commodity","Prices"]
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_ProTooling = ["DevMode"]
+
+ref table Calendar
+ref table Geography
+ref table Market
+ref table Commodity
+ref table Prices
+
+ref cultureInfo en-US
+

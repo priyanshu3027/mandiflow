@@ -1,0 +1,66 @@
+/// One row per district, with its state and zonal-council region.
+table Geography
+	lineageTag: a4ba462f-c059-53e8-8ffd-ed27e1b681a8
+
+	column 'Geography Key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 8919e46c-df5a-51cf-add7-255663b13e2d
+		summarizeBy: none
+		sourceColumn: Geography Key
+
+		annotation SummarizationSetBy = Automatic
+
+	column District
+		dataType: string
+		lineageTag: bb57d8be-0a4e-567c-af51-86cbf51c78f5
+		summarizeBy: none
+		sourceColumn: District
+
+		annotation SummarizationSetBy = Automatic
+
+	column State
+		dataType: string
+		lineageTag: 77623ad4-d3a2-55b2-ad5d-0c263e7dc9a9
+		dataCategory: StateOrProvince
+		summarizeBy: none
+		sourceColumn: State
+
+		annotation SummarizationSetBy = Automatic
+
+	column Region
+		dataType: string
+		lineageTag: 604c9435-5fcb-5a74-8c9a-990e6e835af3
+		summarizeBy: none
+		sourceColumn: Region
+
+		annotation SummarizationSetBy = Automatic
+
+	column Country
+		dataType: string
+		lineageTag: cd91354b-8c17-53a2-8563-c77325105c32
+		dataCategory: Country
+		summarizeBy: none
+		sourceColumn: Country
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Geography = m
+		mode: import
+		source =
+				let
+				    Source = Databricks.Catalogs(DatabricksHost, DatabricksHttpPath, [Catalog = null, Database = null, EnableAutomaticProxyDiscovery = null]),
+				    Catalog = Source{[Name = CatalogName, Kind = "Database"]}[Data],
+				    Gold = Catalog{[Name = "gold", Kind = "Schema"]}[Data],
+				    Data = Gold{[Name = "dim_geography", Kind = "Table"]}[Data],
+				    Selected = Table.SelectColumns(Data, {"geography_key", "district", "state", "region", "country"}),
+				    Typed = Table.TransformColumnTypes(Selected, {{"geography_key", Int64.Type}, {"district", type text}, {"state", type text}, {"region", type text}, {"country", type text}}),
+				    Renamed = Table.RenameColumns(Typed, {{"geography_key", "Geography Key"}, {"district", "District"}, {"state", "State"}, {"region", "Region"}, {"country", "Country"}})
+				in
+				    Renamed
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

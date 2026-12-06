@@ -1,0 +1,56 @@
+/// One row per mandi (regulated wholesale market).
+table Market
+	lineageTag: e5690e88-fc80-5e74-86f6-1f3926f1fc61
+
+	column 'Market Key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: f795d7d8-d857-572c-a232-b9fa63b70c01
+		summarizeBy: none
+		sourceColumn: Market Key
+
+		annotation SummarizationSetBy = Automatic
+
+	column Market
+		dataType: string
+		lineageTag: 16a6d3fe-f8d6-5cc9-9487-98102079d79b
+		summarizeBy: none
+		sourceColumn: Market
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Market District'
+		dataType: string
+		lineageTag: 7a8debab-4c9c-5337-9bb4-94e9d1f69888
+		summarizeBy: none
+		sourceColumn: Market District
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Market State'
+		dataType: string
+		lineageTag: cd253d7b-a0ed-5b65-8c96-1c1fe8194f1d
+		summarizeBy: none
+		sourceColumn: Market State
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Market = m
+		mode: import
+		source =
+				let
+				    Source = Databricks.Catalogs(DatabricksHost, DatabricksHttpPath, [Catalog = null, Database = null, EnableAutomaticProxyDiscovery = null]),
+				    Catalog = Source{[Name = CatalogName, Kind = "Database"]}[Data],
+				    Gold = Catalog{[Name = "gold", Kind = "Schema"]}[Data],
+				    Data = Gold{[Name = "dim_market", Kind = "Table"]}[Data],
+				    Selected = Table.SelectColumns(Data, {"market_key", "market", "district", "state"}),
+				    Typed = Table.TransformColumnTypes(Selected, {{"market_key", Int64.Type}, {"market", type text}, {"district", type text}, {"state", type text}}),
+				    Renamed = Table.RenameColumns(Typed, {{"market_key", "Market Key"}, {"market", "Market"}, {"district", "Market District"}, {"state", "Market State"}})
+				in
+				    Renamed
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+
