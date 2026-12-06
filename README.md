@@ -6,8 +6,6 @@ Azure Data Factory pulls each day's prices from the [data.gov.in](https://www.da
 
 Any day can be loaded again, any number of times, in any order, and the tables end up the same.
 
-> **Status.** The Azure infrastructure is deployed from the Bicep template. The Data Factory activities have been run against the live API (key from Key Vault, record count, per-page copy into ADLS Gen2), but a full day has not been loaded through the pipeline yet. The transformations are tested on a local Spark 4.1 and Delta Lake 4.4 session (unit tests and end-to-end re-run tests) and have been run on one real day of one state (808 quotes). The Databricks job has not been run in the cloud yet and the Power BI report is not built yet; the sections below describe their design.
-
 ## Architecture
 
 ```mermaid
@@ -68,14 +66,14 @@ A weekday has about 22,000 quotes from all over India, a Sunday far fewer. The r
 
 1. **Get API key**: reads the key from Key Vault with the factory's managed identity. The output is hidden from run history.
 2. **Count records**: asks the API how many records the day has.
-3. **For each page**: copies one page per activity (1,000 records by default, two pages at a time) to `landing/mandi_prices/arrival_date=<date>/run_id=<pipeline run>/page_<n>.json`, exactly as the API sent it.
+3. **For each page**: copies one page per activity (5,000 records by default, two pages at a time) to `landing/mandi_prices/arrival_date=<date>/run_id=<pipeline run>/page_<n>.json`, exactly as the API sent it.
 4. **Refine**: starts the Databricks job for the same date and the same run folder, and waits for it.
 
 [`pl_mandi_prices_backfill`](adf/pipeline/pl_mandi_prices_backfill.json) calls the daily pipeline once per day of a date range. The daily trigger uses it to load the two most recent days every morning: yesterday, and the day before once more in case quotes were added or corrected after its first load.
 
 Four things about this API shaped the pipeline. Each was found by running against it, not by reading its documentation.
 
-**Offset paging without a sort loses records.** The API returns records in no fixed order, so consecutive pages overlap. For Punjab on 4 December 2026 the API reports 808 records. Paging through them without a sort returned 808 records, but only 636 different ones: 172 came twice and 172 never came, and the count looked right. With a sort on the six fields that identify a quote (state, district, market, commodity, variety, grade) the same paging returned 808 different records. The dataset definition always sorts.
+**Offset paging without a sort loses records.** The API returns records in no fixed order, so consecutive pages overlap. For 4 December 2026 the API reports 21,970 records. Paging through them without a sort returned 21,970 records, but only 19,610 different ones: 2,360 came twice and 2,360 never came, and the count looked right. With a sort on the six fields that identify a quote (state, district, market, commodity, variety, grade) the same paging returned 21,970 different records, at 1,000 and at 5,000 records a page. The dataset definition always sorts.
 
 **The API answers HTTP 200 with nothing when it is overloaded.** The body then says `"message": "No query was recieved."`, a total of 0 and no records. Taken at face value that is a day without prices, and loading it would empty the day. Bronze refuses any page that does not carry the API's normal result message, and any set of pages that disagree on the total.
 
@@ -87,7 +85,7 @@ Landing files are never changed. Loading a day again writes a new run folder, an
 
 ## Lakehouse layers
 
-The Databricks job has three tasks, one per layer, each for a single arrival date. The code is a Python package, [`databricks/src/mandiflow`](databricks/src/mandiflow), deployed as a wheel with a Databricks Asset Bundle.
+The Databricks job has three tasks, one per layer, each for a single arrival date. The code is a Python package, [`databricks/src/mandiflow`](databricks/src/mandiflow), deployed as a wheel with a Databricks Asset Bundle and run on serverless compute. Runs for different dates queue behind each other, because they write to the same dimension tables.
 
 ### Bronze
 
@@ -102,7 +100,7 @@ Before anything is written, the landing is checked: every page is a real result 
 - **Schema enforcement.** Dates and prices are cast with `try` casts, so a bad value becomes a rejected row, not a failed job. The table is created from an explicit column list with `NOT NULL` columns and `CHECK` constraints, and Delta rejects any write that does not match.
 - **Validation.** Each row is checked against the rules below. A row that fails goes to `silver.mandi_prices_quarantine` with the rule it failed and the values as the source sent them.
 - **Standardisation.** Names are trimmed, states get their official names (`Chattisgarh` to `Chhattisgarh`, `NCT of Delhi` to `Delhi`), and prices are given per quintal, as published, and per kilogram.
-- **De-duplication.** One row per quote; the most recently ingested wins.
+- **De-duplication.** One row per quote. A row that arrives twice is counted once. About 1.5% of quotes arrive as two rows with different prices (two lots of the same variety and grade in one market); choosing one would be arbitrary, so they are combined into the range they span: the lowest minimum, the highest maximum and the mean of the modal prices. `source_price_count` records how many price rows a quote was built from.
 - **MERGE upsert.** See [Idempotency](#idempotency).
 
 | Rule | A row is rejected when |
@@ -116,7 +114,7 @@ Before anything is written, the landing is checked: every page is a real result 
 | `MIN_ABOVE_MAX` | the minimum price is above the maximum |
 | `MODAL_OUTSIDE_RANGE` | the modal price is outside the minimum and maximum |
 
-Two limits stop a run before silver is changed: more than 20% of the day's rows rejected, or more than 5% repeating another row (the signature of overlapping pages).
+Two limits stop a run before silver is changed: more than 20% of the day's rows rejected, or more than 2% being exact repeats of another row (the signature of overlapping pages; a correctly paged day has none).
 
 ### Gold
 
@@ -188,6 +186,21 @@ Running a day twice merges zero rows the second time. Running it after the sourc
 
 Every write is recorded in `ops.load_audit` with the rows that went in and the rows inserted, updated and deleted.
 
+## A day through the pipeline
+
+The first cloud run loaded 4 December 2026 for all of India; the same day was then run again. These are the rows of `ops.load_audit` for the two runs.
+
+| Table | Rows in | First run | Second run |
+| --- | ---: | --- | --- |
+| `bronze.mandi_prices` | 21,970 | day written | day replaced with the same 21,970 rows |
+| `silver.mandi_prices` | 21,970 | 21,601 inserted, 42 quarantined | 0 inserted, 0 updated, 0 deleted |
+| `gold.dim_geography` | 568 | 568 inserted | 0 inserted |
+| `gold.dim_market` | 2,417 | 2,417 inserted | 0 inserted |
+| `gold.dim_commodity` | 2,159 | 2,159 inserted | 0 inserted |
+| `gold.fact_daily_price` | 21,601 | 21,601 inserted | 0 inserted, 0 updated, 0 deleted |
+
+Of the 21,970 records, 42 were quarantined (all `PRICE_BELOW_FLOOR`), and 327 quotes came as two rows with different prices and were combined, which leaves 21,601 quotes. The Data Factory run took four and a half minutes: about one for the five API pages and three for the Databricks job.
+
 ## Tests and CI
 
 ```bash
@@ -252,7 +265,7 @@ Then run `pl_mandi_prices_backfill` for a date range, and start the trigger `tr_
 
 ## Limitations
 
-- The source has no arrival quantities, so a state's daily price is the plain mean of its markets' modal prices, not a quantity-weighted one.
+- The source has no arrival quantities, so a state's daily price is the plain mean of its markets' modal prices, not a quantity-weighted one. For the same reason, two price rows for one quote are combined with a plain mean of their modal prices.
 - Prices are assumed to be in rupees per quintal, as Agmarknet publishes them. The API has no unit field to verify this per record.
 - Partitioning by day gives small partitions at this volume. It is what makes a day cheap to replace; at a much larger volume, monthly partitions or liquid clustering would be the better choice.
 - Dimension members are never removed. If the source withdraws the only quote for a market, the market stays in `dim_market`.
