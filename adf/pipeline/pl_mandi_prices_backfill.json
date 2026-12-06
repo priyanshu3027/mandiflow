@@ -1,0 +1,73 @@
+{
+  "name": "pl_mandi_prices_backfill",
+  "properties": {
+    "description": "Loads every arrival date from start_date to end_date by calling pl_mandi_prices_daily once per day. Used for the first historical load, for re-loading days, and by the daily trigger.",
+    "parameters": {
+      "start_date": {
+        "type": "string",
+        "metadata": {
+          "description": "First day to load, yyyy-MM-dd."
+        }
+      },
+      "end_date": {
+        "type": "string",
+        "metadata": {
+          "description": "Last day to load, yyyy-MM-dd."
+        }
+      },
+      "page_size": {
+        "type": "int",
+        "defaultValue": 1000
+      }
+    },
+    "activities": [
+      {
+        "name": "For each day",
+        "type": "ForEach",
+        "dependsOn": [],
+        "userProperties": [],
+        "typeProperties": {
+          "items": {
+            "value": "@range(0, add(div(sub(ticks(pipeline().parameters.end_date), ticks(pipeline().parameters.start_date)), 864000000000), 1))",
+            "type": "Expression"
+          },
+          "isSequential": false,
+          "batchCount": 2,
+          "activities": [
+            {
+              "name": "Load one day",
+              "type": "ExecutePipeline",
+              "dependsOn": [],
+              "policy": {
+                "secureInput": false
+              },
+              "userProperties": [],
+              "typeProperties": {
+                "pipeline": {
+                  "referenceName": "pl_mandi_prices_daily",
+                  "type": "PipelineReference"
+                },
+                "waitOnCompletion": true,
+                "parameters": {
+                  "arrival_date": {
+                    "value": "@formatDateTime(addDays(pipeline().parameters.start_date, item()), 'yyyy-MM-dd')",
+                    "type": "Expression"
+                  },
+                  "page_size": {
+                    "value": "@pipeline().parameters.page_size",
+                    "type": "Expression"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "folder": {
+      "name": "mandiflow"
+    },
+    "annotations": []
+  },
+  "type": "Microsoft.DataFactory/factories/pipelines"
+}

@@ -1,0 +1,40 @@
+{
+  "name": "ds_landing_mandi_prices",
+  "properties": {
+    "description": "Landing zone in ADLS Gen2: one file per API page, as received, under a folder for the arrival date and the pipeline run that fetched it. Files are never changed after they are written; loading a day again writes a new run folder.",
+    "linkedServiceName": {
+      "referenceName": "ls_lake",
+      "type": "LinkedServiceReference"
+    },
+    "parameters": {
+      "arrival_date": {
+        "type": "string"
+      },
+      "run_id": {
+        "type": "string"
+      },
+      "page": {
+        "type": "int"
+      }
+    },
+    "annotations": [],
+    "type": "Json",
+    "typeProperties": {
+      "location": {
+        "type": "AzureBlobFSLocation",
+        "fileSystem": "landing",
+        "folderPath": {
+          "value": "@concat('mandi_prices/arrival_date=', dataset().arrival_date, '/run_id=', dataset().run_id)",
+          "type": "Expression"
+        },
+        "fileName": {
+          "value": "@concat('page_', substring(string(add(100000, dataset().page)), 1, 5), '.json')",
+          "type": "Expression"
+        }
+      },
+      "encodingName": "UTF-8 without BOM"
+    },
+    "schema": {}
+  },
+  "type": "Microsoft.DataFactory/factories/datasets"
+}

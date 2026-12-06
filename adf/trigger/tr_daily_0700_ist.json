@@ -1,0 +1,38 @@
+{
+  "name": "tr_daily_0700_ist",
+  "properties": {
+    "description": "Every morning, loads the two most recent days. The source keeps adding quotes to a day after it has ended, so yesterday is loaded and the day before is loaded again; the MERGE upsert turns the second load into corrections, not duplicates.",
+    "annotations": [],
+    "runtimeState": "Stopped",
+    "pipelines": [
+      {
+        "pipelineReference": {
+          "referenceName": "pl_mandi_prices_backfill",
+          "type": "PipelineReference"
+        },
+        "parameters": {
+          "start_date": "@formatDateTime(addDays(convertFromUtc(trigger().scheduledTime, 'India Standard Time'), -2), 'yyyy-MM-dd')",
+          "end_date": "@formatDateTime(addDays(convertFromUtc(trigger().scheduledTime, 'India Standard Time'), -1), 'yyyy-MM-dd')"
+        }
+      }
+    ],
+    "type": "ScheduleTrigger",
+    "typeProperties": {
+      "recurrence": {
+        "frequency": "Day",
+        "interval": 1,
+        "startTime": "2026-12-01T07:00:00",
+        "timeZone": "India Standard Time",
+        "schedule": {
+          "hours": [
+            7
+          ],
+          "minutes": [
+            0
+          ]
+        }
+      }
+    }
+  },
+  "type": "Microsoft.DataFactory/factories/triggers"
+}

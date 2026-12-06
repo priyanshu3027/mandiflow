@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Spark and Delta local runs
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Databricks bundle state
+.databricks/
+
+# Bicep build output
+infra/*.json
+
+# Secrets and local settings
+.env
+*.env
+*.pem
+*.p8
+
+# Power BI local cache
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

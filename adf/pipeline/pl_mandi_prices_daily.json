@@ -1,0 +1,230 @@
+{
+  "name": "pl_mandi_prices_daily",
+  "properties": {
+    "description": "Loads one arrival date end to end: API -> ADLS Gen2 landing -> Databricks bronze, silver, gold. Safe to run again for the same date.",
+    "parameters": {
+      "arrival_date": {
+        "type": "string",
+        "metadata": {
+          "description": "Day to load, yyyy-MM-dd."
+        }
+      },
+      "page_size": {
+        "type": "int",
+        "defaultValue": 1000,
+        "metadata": {
+          "description": "Records per API call."
+        }
+      }
+    },
+    "activities": [
+      {
+        "name": "Get API key",
+        "description": "Reads the data.gov.in API key from Key Vault with the factory's managed identity. The output is hidden from run history.",
+        "type": "WebActivity",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.00:02:00",
+          "retry": 2,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": true,
+          "secureInput": false
+        },
+        "userProperties": [],
+        "typeProperties": {
+          "method": "GET",
+          "url": {
+            "value": "@concat(pipeline().globalParameters.key_vault_uri, 'secrets/datagov-api-key?api-version=7.4')",
+            "type": "Expression"
+          },
+          "authentication": {
+            "type": "MSI",
+            "resource": "https://vault.azure.net"
+          }
+        }
+      },
+      {
+        "name": "Count records",
+        "description": "Asks the API how many records the day has, to know how many pages to fetch. The input is hidden from run history because the API takes its key in the URL.",
+        "type": "WebActivity",
+        "dependsOn": [
+          {
+            "activity": "Get API key",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.00:05:00",
+          "retry": 8,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": true
+        },
+        "userProperties": [],
+        "typeProperties": {
+          "method": "GET",
+          "url": {
+            "value": "@concat('https://api.data.gov.in/resource/35985678-0d79-46b4-9ed6-6f13308a1d24?api-key=', activity('Get API key').output.value, '&format=json&limit=1&offset=0&filters[Arrival_Date]=', formatDateTime(pipeline().parameters.arrival_date, 'dd/MM/yyyy'))",
+            "type": "Expression"
+          }
+        }
+      },
+      {
+        "name": "For each page",
+        "description": "One copy per page, two at a time, so a page that times out or is rate-limited is retried on its own instead of failing the whole day. A day without records still fetches page 0, so that an empty day is landed as an empty day.",
+        "type": "ForEach",
+        "dependsOn": [
+          {
+            "activity": "Count records",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "userProperties": [],
+        "typeProperties": {
+          "items": {
+            "value": "@range(0, max(1, div(add(int(activity('Count records').output.total), sub(pipeline().parameters.page_size, 1)), pipeline().parameters.page_size)))",
+            "type": "Expression"
+          },
+          "isSequential": false,
+          "batchCount": 2,
+          "activities": [
+            {
+              "name": "Copy page to landing",
+              "description": "Writes the API's response for one page to the landing zone exactly as received. Input and output are hidden from run history because the API takes its key in the URL; with both hidden, Data Factory also leaves the query string out of error messages.",
+              "type": "Copy",
+              "dependsOn": [],
+              "policy": {
+                "timeout": "0.00:20:00",
+                "retry": 8,
+                "retryIntervalInSeconds": 60,
+                "secureOutput": true,
+                "secureInput": true
+              },
+              "userProperties": [],
+              "typeProperties": {
+                "source": {
+                  "type": "RestSource",
+                  "requestMethod": "GET",
+                  "httpRequestTimeout": "00:01:40",
+                  "requestInterval": "00.00:00:00.010"
+                },
+                "sink": {
+                  "type": "JsonSink",
+                  "storeSettings": {
+                    "type": "AzureBlobFSWriteSettings"
+                  },
+                  "formatSettings": {
+                    "type": "JsonWriteSettings",
+                    "filePattern": "setOfObjects"
+                  }
+                },
+                "enableStaging": false,
+                "dataIntegrationUnits": 2
+              },
+              "inputs": [
+                {
+                  "referenceName": "ds_datagov_mandi_prices",
+                  "type": "DatasetReference",
+                  "parameters": {
+                    "api_key": {
+                      "value": "@activity('Get API key').output.value",
+                      "type": "Expression"
+                    },
+                    "arrival_date": {
+                      "value": "@pipeline().parameters.arrival_date",
+                      "type": "Expression"
+                    },
+                    "page_size": {
+                      "value": "@pipeline().parameters.page_size",
+                      "type": "Expression"
+                    },
+                    "offset": {
+                      "value": "@mul(item(), pipeline().parameters.page_size)",
+                      "type": "Expression"
+                    }
+                  }
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "ds_landing_mandi_prices",
+                  "type": "DatasetReference",
+                  "parameters": {
+                    "arrival_date": {
+                      "value": "@pipeline().parameters.arrival_date",
+                      "type": "Expression"
+                    },
+                    "run_id": {
+                      "value": "@pipeline().RunId",
+                      "type": "Expression"
+                    },
+                    "page": {
+                      "value": "@item()",
+                      "type": "Expression"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "Refine to bronze silver gold",
+        "description": "Runs the Databricks job (bronze -> silver -> gold) on the pages this run landed, and waits for it.",
+        "type": "DatabricksJob",
+        "dependsOn": [
+          {
+            "activity": "For each page",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "userProperties": [
+          {
+            "name": "arrival_date",
+            "value": "@pipeline().parameters.arrival_date"
+          }
+        ],
+        "typeProperties": {
+          "jobId": {
+            "value": "@pipeline().globalParameters.databricks_job_id",
+            "type": "Expression"
+          },
+          "jobParameters": {
+            "arrival_date": {
+              "value": "@pipeline().parameters.arrival_date",
+              "type": "Expression"
+            },
+            "landing_run": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            }
+          }
+        },
+        "linkedServiceName": {
+          "referenceName": "ls_databricks",
+          "type": "LinkedServiceReference"
+        }
+      }
+    ],
+    "concurrency": 4,
+    "folder": {
+      "name": "mandiflow"
+    },
+    "annotations": []
+  },
+  "type": "Microsoft.DataFactory/factories/pipelines"
+}
