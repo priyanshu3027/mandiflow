@@ -1,7 +1,7 @@
 {
   "name": "tr_daily_0700_ist",
   "properties": {
-    "description": "Every morning, loads the two most recent days. The source keeps adding quotes to a day after it has ended, so yesterday is loaded and the day before is loaded again; the MERGE upsert turns the second load into corrections, not duplicates.",
+    "description": "Every morning, loads the two most recent days: yesterday, and the day before once more in case the source added or corrected quotes after the first load. The MERGE upsert turns the second load into corrections, not duplicates.",
     "annotations": [],
     "runtimeState": "Stopped",
     "pipelines": [

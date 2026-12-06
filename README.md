@@ -6,7 +6,7 @@ Azure Data Factory pulls each day's prices from the [data.gov.in](https://www.da
 
 Any day can be loaded again, any number of times, in any order, and the tables end up the same.
 
-> **Status.** The Azure infrastructure is deployed from the Bicep template, and the Data Factory ingestion has been run against the live API. The transformations are tested on a local Spark 4.1 and Delta Lake 4.4 session (unit tests and end-to-end re-run tests) and have been run on a real one-state day of data. The Databricks job has not been run in the cloud yet and the Power BI report is not built yet; both sections below describe the design and say so.
+> **Status.** The Azure infrastructure is deployed from the Bicep template. The Data Factory activities have been run against the live API (key from Key Vault, record count, per-page copy into ADLS Gen2), but a full day has not been loaded through the pipeline yet. The transformations are tested on a local Spark 4.1 and Delta Lake 4.4 session (unit tests and end-to-end re-run tests) and have been run on one real day of one state (808 quotes). The Databricks job has not been run in the cloud yet and the Power BI report is not built yet; the sections below describe their design.
 
 ## Architecture
 
@@ -60,7 +60,7 @@ flowchart LR
 
 [Variety-wise Daily Market Prices Data of Commodity](https://www.data.gov.in/resource/variety-wise-daily-market-prices-data-commodity), published by the Directorate of Marketing and Inspection, Ministry of Agriculture and Farmers Welfare. Each record is one price quote: a commodity, variety and grade in one market on one day, with its minimum, maximum and modal price in rupees per quintal.
 
-A weekday has about 22,000 quotes from all over India, a Sunday about half that. The resource goes back to 2006 and holds over 83 million records.
+A weekday has about 22,000 quotes from all over India, a Sunday far fewer. The resource goes back to 2006 and holds over 83 million records.
 
 ## Ingestion with Data Factory
 
@@ -71,7 +71,7 @@ A weekday has about 22,000 quotes from all over India, a Sunday about half that.
 3. **For each page**: copies one page per activity (1,000 records by default, two pages at a time) to `landing/mandi_prices/arrival_date=<date>/run_id=<pipeline run>/page_<n>.json`, exactly as the API sent it.
 4. **Refine**: starts the Databricks job for the same date and the same run folder, and waits for it.
 
-[`pl_mandi_prices_backfill`](adf/pipeline/pl_mandi_prices_backfill.json) calls the daily pipeline once per day of a date range. The daily trigger uses it to load the two most recent days every morning.
+[`pl_mandi_prices_backfill`](adf/pipeline/pl_mandi_prices_backfill.json) calls the daily pipeline once per day of a date range. The daily trigger uses it to load the two most recent days every morning: yesterday, and the day before once more in case quotes were added or corrected after its first load.
 
 Four things about this API shaped the pipeline. Each was found by running against it, not by reading its documentation.
 
