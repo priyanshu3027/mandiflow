@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mandiflow"
+version = "1.0.0"
+description = "Bronze, silver and gold Delta Lake transformations for daily mandi prices"
+requires-python = ">=3.10"
+license = "MIT"
+# pyspark and delta are provided by the Databricks runtime, so they are not
+# listed as dependencies of the wheel. requirements-dev.txt installs them for
+# local tests.
+dependencies = []
+
+[project.scripts]
+bronze = "mandiflow.jobs:bronze"
+silver = "mandiflow.jobs:silver"
+gold = "mandiflow.jobs:gold"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+filterwarnings = ["ignore::DeprecationWarning", "ignore::ResourceWarning"]
