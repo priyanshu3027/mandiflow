@@ -139,7 +139,9 @@ def test_no_key_is_stored_in_the_definitions():
 
 def test_api_pages_are_requested_in_a_stable_order():
     url = DATASETS["ds_datagov_mandi_prices"]["properties"]["typeProperties"]["relativeUrl"]["value"]
-    # Together these six fields identify a price quote, so the order is total.
+    # Six fields identify a price quote, but some quotes come as two rows with
+    # different prices. The prices break those ties, so only identical rows can
+    # change places between two pages, and that loses nothing.
     assert re.findall(r"sort\[([A-Za-z_]+)\]=asc", url) == [
         "State",
         "District",
@@ -147,6 +149,9 @@ def test_api_pages_are_requested_in_a_stable_order():
         "Commodity",
         "Variety",
         "Grade",
+        "Min_Price",
+        "Max_Price",
+        "Modal_Price",
     ]
 
 

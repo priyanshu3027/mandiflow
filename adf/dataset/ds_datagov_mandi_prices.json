@@ -1,7 +1,7 @@
 {
   "name": "ds_datagov_mandi_prices",
   "properties": {
-    "description": "One page of one day of 'Variety-wise Daily Market Prices Data of Commodity' (Agmarknet) from the data.gov.in API. The sort is what makes offset paging correct: without it the API returns records in no fixed order, so pages overlap and records go missing while the record count still looks right.",
+    "description": "One page of one day of 'Variety-wise Daily Market Prices Data of Commodity' (Agmarknet) from the data.gov.in API. The sort is what makes offset paging correct: without it the API returns records in no fixed order, so pages overlap and records go missing while the record count still looks right. The three prices are part of the sort because some quotes come as two rows that differ only in price; with them, only identical rows can tie.",
     "linkedServiceName": {
       "referenceName": "ls_datagov_api",
       "type": "LinkedServiceReference"
@@ -24,7 +24,7 @@
     "type": "RestResource",
     "typeProperties": {
       "relativeUrl": {
-        "value": "@concat('resource/35985678-0d79-46b4-9ed6-6f13308a1d24?api-key=', dataset().api_key, '&format=json&limit=', string(dataset().page_size), '&offset=', string(dataset().offset), '&filters[Arrival_Date]=', formatDateTime(dataset().arrival_date, 'dd/MM/yyyy'), '&sort[State]=asc&sort[District]=asc&sort[Market]=asc&sort[Commodity]=asc&sort[Variety]=asc&sort[Grade]=asc')",
+        "value": "@concat('resource/35985678-0d79-46b4-9ed6-6f13308a1d24?api-key=', dataset().api_key, '&format=json&limit=', string(dataset().page_size), '&offset=', string(dataset().offset), '&filters[Arrival_Date]=', formatDateTime(dataset().arrival_date, 'dd/MM/yyyy'), '&sort[State]=asc&sort[District]=asc&sort[Market]=asc&sort[Commodity]=asc&sort[Variety]=asc&sort[Grade]=asc&sort[Min_Price]=asc&sort[Max_Price]=asc&sort[Modal_Price]=asc')",
         "type": "Expression"
       }
     },
