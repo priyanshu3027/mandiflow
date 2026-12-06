@@ -1,0 +1,263 @@
+# MandiFlow: agri-commodity price lakehouse
+
+An incremental batch pipeline for the daily wholesale prices of agricultural commodities in India's regulated markets (*mandis*).
+
+Azure Data Factory pulls each day's prices from the [data.gov.in](https://www.data.gov.in/) Agmarknet API into ADLS Gen2. Databricks refines them through bronze, silver and gold Delta Lake layers into a star schema, which a Power BI report reads for price trends and volatility by commodity and state.
+
+Any day can be loaded again, any number of times, in any order, and the tables end up the same.
+
+> **Status.** The Azure infrastructure is deployed from the Bicep template, and the Data Factory ingestion has been run against the live API. The transformations are tested on a local Spark 4.1 and Delta Lake 4.4 session (unit tests and end-to-end re-run tests) and have been run on a real one-state day of data. The Databricks job has not been run in the cloud yet and the Power BI report is not built yet; both sections below describe the design and say so.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    api["data.gov.in API<br/>Agmarknet daily prices"]
+
+    subgraph adf["Azure Data Factory"]
+        direction TB
+        key["Get API key<br/>(Key Vault, managed identity)"]
+        count["Count records"]
+        pages["For each page:<br/>copy to landing"]
+        job["Run Databricks job"]
+        key --> count --> pages --> job
+    end
+
+    subgraph lake["ADLS Gen2"]
+        landing[("landing<br/>JSON pages, immutable")]
+        delta[("lakehouse<br/>Delta tables")]
+    end
+
+    subgraph dbx["Databricks job, one arrival date"]
+        direction TB
+        bronze["bronze<br/>as received"]
+        silver["silver<br/>typed, validated,<br/>de-duplicated"]
+        gold["gold<br/>star schema"]
+        bronze --> silver --> gold
+    end
+
+    pbi["Power BI<br/>trends and volatility"]
+
+    api --> pages
+    pages --> landing
+    landing --> bronze
+    job -.starts.-> bronze
+    gold --- delta
+    gold --> pbi
+```
+
+| Layer | Technology | What it holds |
+| --- | --- | --- |
+| Ingestion and orchestration | Azure Data Factory | Two pipelines and a daily trigger, kept as JSON in [`adf/`](adf) |
+| Landing | ADLS Gen2 | The API's response pages, one file per page, never modified |
+| Bronze | Delta Lake on Databricks | One row per API record, every field a string |
+| Silver | Delta Lake on Databricks | Typed, validated, de-duplicated prices; rejected rows in a quarantine table |
+| Gold | Delta Lake on Databricks | Star schema: one fact, four dimensions, one trend view |
+| Serving | Power BI | Price trends and volatility by commodity and state |
+| Infrastructure | Bicep | Everything above, with managed identities and no stored credentials: [`infra/main.bicep`](infra/main.bicep) |
+
+## The source
+
+[Variety-wise Daily Market Prices Data of Commodity](https://www.data.gov.in/resource/variety-wise-daily-market-prices-data-commodity), published by the Directorate of Marketing and Inspection, Ministry of Agriculture and Farmers Welfare. Each record is one price quote: a commodity, variety and grade in one market on one day, with its minimum, maximum and modal price in rupees per quintal.
+
+A weekday has about 22,000 quotes from all over India, a Sunday about half that. The resource goes back to 2006 and holds over 83 million records.
+
+## Ingestion with Data Factory
+
+[`pl_mandi_prices_daily`](adf/pipeline/pl_mandi_prices_daily.json) loads one arrival date:
+
+1. **Get API key**: reads the key from Key Vault with the factory's managed identity. The output is hidden from run history.
+2. **Count records**: asks the API how many records the day has.
+3. **For each page**: copies one page per activity (1,000 records by default, two pages at a time) to `landing/mandi_prices/arrival_date=<date>/run_id=<pipeline run>/page_<n>.json`, exactly as the API sent it.
+4. **Refine**: starts the Databricks job for the same date and the same run folder, and waits for it.
+
+[`pl_mandi_prices_backfill`](adf/pipeline/pl_mandi_prices_backfill.json) calls the daily pipeline once per day of a date range. The daily trigger uses it to load the two most recent days every morning.
+
+Four things about this API shaped the pipeline. Each was found by running against it, not by reading its documentation.
+
+**Offset paging without a sort loses records.** The API returns records in no fixed order, so consecutive pages overlap. For Punjab on 4 December 2026 the API reports 808 records. Paging through them without a sort returned 808 records, but only 636 different ones: 172 came twice and 172 never came, and the count looked right. With a sort on the six fields that identify a quote (state, district, market, commodity, variety, grade) the same paging returned 808 different records. The dataset definition always sorts.
+
+**The API answers HTTP 200 with nothing when it is overloaded.** The body then says `"message": "No query was recieved."`, a total of 0 and no records. Taken at face value that is a day without prices, and loading it would empty the day. Bronze refuses any page that does not carry the API's normal result message, and any set of pages that disagree on the total.
+
+**Requests time out and get rate-limited.** Gateway timeouts (504) and rate limits (429) are common. A single paginated copy fails as a whole on the first one, so every page is its own copy activity with its own retries.
+
+**The key goes in the URL.** The API does not accept it as a header. The copy activity therefore hides both its input and its output from run history; with both hidden, Data Factory also leaves the query string out of error messages.
+
+Landing files are never changed. Loading a day again writes a new run folder, and the job is told which run to read, so what was received on each attempt stays available.
+
+## Lakehouse layers
+
+The Databricks job has three tasks, one per layer, each for a single arrival date. The code is a Python package, [`databricks/src/mandiflow`](databricks/src/mandiflow), deployed as a wheel with a Databricks Asset Bundle.
+
+### Bronze
+
+`bronze.mandi_prices`, partitioned by `ingest_date`. One row per API record, with every field kept as a string (the API sends prices as numbers for recent days and as text for old ones), plus the source file and load time. The pages are read with an explicit schema, so a field the API renames arrives as null instead of changing the table.
+
+Before anything is written, the landing is checked: every page is a real result page, all pages report the same total, and the number of records landed equals that total.
+
+### Silver
+
+`silver.mandi_prices`, partitioned by `arrival_date`. One row per price quote.
+
+- **Schema enforcement.** Dates and prices are cast with `try` casts, so a bad value becomes a rejected row, not a failed job. The table is created from an explicit column list with `NOT NULL` columns and `CHECK` constraints, and Delta rejects any write that does not match.
+- **Validation.** Each row is checked against the rules below. A row that fails goes to `silver.mandi_prices_quarantine` with the rule it failed and the values as the source sent them.
+- **Standardisation.** Names are trimmed, states get their official names (`Chattisgarh` to `Chhattisgarh`, `NCT of Delhi` to `Delhi`), and prices are given per quintal, as published, and per kilogram.
+- **De-duplication.** One row per quote; the most recently ingested wins.
+- **MERGE upsert.** See [Idempotency](#idempotency).
+
+| Rule | A row is rejected when |
+| --- | --- |
+| `MISSING_KEY_FIELD` | state, district, market or commodity is empty |
+| `INVALID_DATE` | the arrival date is not a `dd/MM/yyyy` date |
+| `DATE_MISMATCH` | the arrival date is not the day that was requested |
+| `INVALID_PRICE` | a price is not a number |
+| `NON_POSITIVE_PRICE` | a price is zero or negative |
+| `PRICE_BELOW_FLOOR` | a price is under ₹10 a quintal (some markets enter 0.01 or 1 as a placeholder) |
+| `MIN_ABOVE_MAX` | the minimum price is above the maximum |
+| `MODAL_OUTSIDE_RANGE` | the modal price is outside the minimum and maximum |
+
+Two limits stop a run before silver is changed: more than 20% of the day's rows rejected, or more than 5% repeating another row (the signature of overlapping pages).
+
+### Gold
+
+A star schema in the `gold` schema.
+
+```mermaid
+erDiagram
+    fact_daily_price }o--|| dim_date : date_key
+    fact_daily_price }o--|| dim_commodity : commodity_key
+    fact_daily_price }o--|| dim_market : market_key
+    fact_daily_price }o--|| dim_geography : geography_key
+
+    fact_daily_price {
+        int date_key FK
+        bigint market_key FK
+        bigint geography_key FK
+        bigint commodity_key FK
+        date arrival_date "partition"
+        decimal min_price_per_quintal
+        decimal max_price_per_quintal
+        decimal modal_price_per_quintal
+        decimal modal_price_per_kg
+        decimal price_spread_per_quintal
+    }
+    dim_date {
+        int date_key PK
+        date date
+        string fiscal_year
+        string crop_season
+    }
+    dim_commodity {
+        bigint commodity_key PK
+        string commodity
+        int commodity_code
+        string variety
+        string grade
+    }
+    dim_market {
+        bigint market_key PK
+        string market
+        string district
+        string state
+    }
+    dim_geography {
+        bigint geography_key PK
+        string district
+        string state
+        string region
+    }
+```
+
+The grain of the fact is one price quote: a commodity (variety, grade) in a market on a day.
+
+Surrogate keys are hashes of the natural key. A member gets the same key on every run and every day, so a day can be re-loaded, and facts and dimensions loaded in any order, without a key lookup.
+
+`gold.state_commodity_price_trend` is a view over the star schema: the daily price of a commodity in a state with its 7-day average, change since the previous report, and 30-day volatility (standard deviation over mean). It is a view because a rolling window reaches into neighbouring days, and a stored copy would go stale whenever an earlier day is re-loaded.
+
+## Idempotency
+
+Each table is written in one of three ways, and each leaves the table the same however many times it runs for a day.
+
+| Write | Tables | How |
+| --- | --- | --- |
+| Replace one day | bronze, quarantine | `replaceWhere` on the day's partition |
+| Merge one day | silver, fact | `MERGE`: insert new keys, update keys whose `row_hash` changed, delete keys the source no longer has. The day is part of the match condition, so only its partition is read and rewritten |
+| Merge dimension | dimensions | `MERGE`: insert new members, widen the dates a member was seen on |
+
+Running a day twice merges zero rows the second time. Running it after the source corrected a price, withdrew a quote and added a late one gives one update, one delete and one insert. Other days are untouched. The tests in [`test_pipeline.py`](databricks/tests/test_pipeline.py) assert each of these.
+
+Every write is recorded in `ops.load_audit` with the rows that went in and the rows inserted, updated and deleted.
+
+## Tests and CI
+
+```bash
+cd databricks
+pip install -r requirements-dev.txt     # needs Java 17
+pytest
+```
+
+- **Transformations**: unit tests for every validation rule, the standardisation, de-duplication, surrogate keys, dimensions and calendar.
+- **Pipeline**: the three layers run end to end on real Delta tables in a local Spark session: first load, re-run, corrected source, days in any order, quarantine, each quality gate, schema and constraint enforcement.
+- **Data Factory definitions**: [`adf/tests`](adf/tests) checks that every dataset, pipeline and parameter reference resolves, that the API key never reaches run history, and that API pages are requested in a stable order. Data Factory itself reports these only when a pipeline runs.
+
+GitHub Actions runs all of them on every push and pull request, lints with Ruff, compiles the Bicep template and builds the wheel.
+
+## Repository layout
+
+```
+infra/main.bicep             Storage, Key Vault, Data Factory (with its linked services), Databricks, role assignments
+adf/
+  dataset/                   API dataset and landing dataset
+  pipeline/                  pl_mandi_prices_daily, pl_mandi_prices_backfill
+  trigger/                   Daily schedule
+  tests/                     Static checks on the definitions
+databricks/
+  databricks.yml             Asset Bundle
+  resources/                 Job definition: bronze -> silver -> gold
+  setup/unity_catalog.sh     One-time Unity Catalog setup
+  src/mandiflow/
+    bronze.py                Read landed pages, check completeness
+    silver.py                Standardise, validate, de-duplicate
+    gold.py                  Dimensions, fact, trend view
+    tables.py                Table definitions and the three idempotent writes
+    jobs.py                  Task entry points and quality gates
+    reference.py             State names, regions, price floor
+  tests/
+```
+
+## Deploying it
+
+You need an Azure subscription, the Azure CLI, the Databricks CLI and a free API key from data.gov.in.
+
+```bash
+# 1. Infrastructure
+az group create --name rg-mandiflow --location centralindia
+az deployment group create --resource-group rg-mandiflow --template-file infra/main.bicep \
+  --parameters developerObjectId=$(az ad signed-in-user show --query id -o tsv)
+
+# 2. API key, into Key Vault (never into the repository)
+az keyvault secret set --vault-name <keyVaultName> --name datagov-api-key --value <your key>
+
+# 3. Unity Catalog and the job
+STORAGE_ACCOUNT=<storageAccountName> ACCESS_CONNECTOR_ID=<accessConnectorId> ./databricks/setup/unity_catalog.sh
+cd databricks
+databricks bundle deploy -t prod --var landing_root=abfss://landing@<storageAccountName>.dfs.core.windows.net/mandi_prices
+
+# 4. Tell Data Factory which job to start
+az deployment group create --resource-group rg-mandiflow --template-file infra/main.bicep \
+  --parameters developerObjectId=$(az ad signed-in-user show --query id -o tsv) databricksJobId=<job id>
+```
+
+Then run `pl_mandi_prices_backfill` for a date range, and start the trigger `tr_daily_0700_ist`.
+
+## Limitations
+
+- The source has no arrival quantities, so a state's daily price is the plain mean of its markets' modal prices, not a quantity-weighted one.
+- Prices are assumed to be in rupees per quintal, as Agmarknet publishes them. The API has no unit field to verify this per record.
+- Partitioning by day gives small partitions at this volume. It is what makes a day cheap to replace; at a much larger volume, monthly partitions or liquid clustering would be the better choice.
+- Dimension members are never removed. If the source withdraws the only quote for a market, the market stays in `dim_market`.
+- A page that the API answers with an empty result is caught by bronze and fails the run; the day then has to be run again.
+
+## Data and licence
+
+Price data: Agmarknet, Directorate of Marketing and Inspection, Government of India, via the Open Government Data Platform India, under the [Government Open Data License - India](https://www.data.gov.in/Godl). The code is released under the [MIT License](LICENSE).
