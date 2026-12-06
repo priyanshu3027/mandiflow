@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: Lint, Data Factory definitions, Bicep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install ruff==0.17.6 pytest==9.2.0
+
+      - name: Lint Python
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Check Data Factory definitions
+        run: pytest adf/tests -q
+
+      - name: Compile the Bicep template
+        run: az bicep build --file infra/main.bicep --stdout > /dev/null
+
+  spark:
+    name: PySpark and Delta Lake tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: databricks
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: databricks/requirements-dev.txt
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run the tests on a local Spark session with Delta Lake
+        run: pytest
+
+      - name: Build the wheel the Databricks job installs
+        run: python -m build --wheel
