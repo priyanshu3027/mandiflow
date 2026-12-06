@@ -73,7 +73,9 @@ A weekday has about 22,000 quotes from all over India, a Sunday far fewer. The r
 
 Four things about this API shaped the pipeline. Each was found by running against it, not by reading its documentation.
 
-**Offset paging without a sort loses records.** The API returns records in no fixed order, so consecutive pages overlap. For 4 December 2026 the API reports 21,970 records. Paging through them without a sort returned 21,970 records, but only 19,610 different ones: 2,360 came twice and 2,360 never came, and the count looked right. With a sort on the six fields that identify a quote (state, district, market, commodity, variety, grade) the same paging returned 21,970 different records, at 1,000 and at 5,000 records a page. The dataset definition always sorts.
+**Offset paging without a sort loses records.** The API returns records in no fixed order, so consecutive pages overlap. For 4 December 2026 the API reports 21,970 records. Paging through them without a sort returned 21,970 records, but only 19,610 different ones: 2,360 came twice and 2,360 never came, and the count looked right. With a sort on the six fields that identify a quote (state, district, market, commodity, variety, grade) the same paging returned 21,970 different records, at 1,000 and at 5,000 records a page.
+
+Those six fields still leave ties: 327 of that day's quotes come as two rows that differ only in price, and the sort leaves the order of such a pair open, so a pair lying across a page boundary could still lose a row. The dataset definition therefore sorts on the three prices as well. After that only identical rows can tie, and those can change places without anything being lost. Loading 4 December again with the longer sort changed no row.
 
 **The API answers HTTP 200 with nothing when it is overloaded.** The body then says `"message": "No query was recieved."`, a total of 0 and no records. Taken at face value that is a day without prices, and loading it would empty the day. Bronze refuses any page that does not carry the API's normal result message, and any set of pages that disagree on the total.
 
@@ -100,7 +102,7 @@ Before anything is written, the landing is checked: every page is a real result 
 - **Schema enforcement.** Dates and prices are cast with `try` casts, so a bad value becomes a rejected row, not a failed job. The table is created from an explicit column list with `NOT NULL` columns and `CHECK` constraints, and Delta rejects any write that does not match.
 - **Validation.** Each row is checked against the rules below. A row that fails goes to `silver.mandi_prices_quarantine` with the rule it failed and the values as the source sent them.
 - **Standardisation.** Names are trimmed, states get their official names (`Chattisgarh` to `Chhattisgarh`, `NCT of Delhi` to `Delhi`), and prices are given per quintal, as published, and per kilogram.
-- **De-duplication.** One row per quote. A row that arrives twice is counted once. About 1.5% of quotes arrive as two rows with different prices (two lots of the same variety and grade in one market); choosing one would be arbitrary, so they are combined into the range they span: the lowest minimum, the highest maximum and the mean of the modal prices. `source_price_count` records how many price rows a quote was built from.
+- **De-duplication.** One row per quote. A row that arrives twice is counted once. Just under 2% of quotes arrive as two or three rows with different prices (several lots of the same variety and grade in one market); choosing one would be arbitrary, so they are combined into the range they span: the lowest minimum, the highest maximum and the mean of the modal prices. `source_price_count` records how many price rows a quote was built from.
 - **MERGE upsert.** See [Idempotency](#idempotency).
 
 | Rule | A row is rejected when |
@@ -114,7 +116,7 @@ Before anything is written, the landing is checked: every page is a real result 
 | `MIN_ABOVE_MAX` | the minimum price is above the maximum |
 | `MODAL_OUTSIDE_RANGE` | the modal price is outside the minimum and maximum |
 
-Two limits stop a run before silver is changed: more than 20% of the day's rows rejected, or more than 2% being exact repeats of another row (the signature of overlapping pages; a correctly paged day has none).
+Two limits stop a run before silver is changed: more than 20% of the day's rows rejected, or more than 2% being exact repeats of another row (the signature of overlapping pages; the source has a few repeats of its own, at most 0.6% of a day in the sixty days loaded so far).
 
 ### Gold
 
@@ -200,6 +202,24 @@ The first cloud run loaded 4 December 2026 for all of India; the same day was th
 | `gold.fact_daily_price` | 21,601 | 21,601 inserted | 0 inserted, 0 updated, 0 deleted |
 
 Of the 21,970 records, 42 were quarantined (all `PRICE_BELOW_FLOOR`), and 327 quotes came as two rows with different prices and were combined, which leaves 21,601 quotes. The Data Factory run took four and a half minutes: about one for the five API pages and three for the Databricks job.
+
+## Sixty days
+
+`pl_mandi_prices_backfill` then loaded 7 October to 5 December 2026, two days at a time, in 1 hour 55 minutes. All 60 daily runs succeeded.
+
+| | Rows |
+| --- | ---: |
+| Records landed and written to bronze | 1,206,945 |
+| Quarantined | −1,835 |
+| Exact repeats of another row | −691 |
+| Rows folded into a quote that came with two or three prices | −21,046 |
+| Quotes in `silver.mandi_prices` and in `gold.fact_daily_price` | 1,183,373 |
+
+- **Quarantine**: 1,806 `PRICE_BELOW_FLOOR`, 20 `MODAL_OUTSIDE_RANGE`, 6 `MIN_ABOVE_MAX` and 3 `NON_POSITIVE_PRICE`. That is 0.15% of what was received, and 0.35% on the worst day.
+- **Combined quotes**: 20,747 quotes (1.75%) were built from more than one price row.
+- **Dimensions**: 3,890 commodity, variety and grade combinations of 315 commodities; 3,416 markets; 621 districts in 30 states and union territories. Every fact row finds its row in all four dimensions.
+- **Day sizes**: from 7,735 quotes on Sunday 15 November to 24,600 on Monday 12 October. A Sunday averages 12,100 quotes, a Thursday 22,400.
+- **Re-run**: 4 December was in the range, so it was loaded a third time, after 58 other days had been merged into the same tables. Again nothing was inserted, updated or deleted.
 
 ## Tests and CI
 

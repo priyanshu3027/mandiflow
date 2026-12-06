@@ -149,9 +149,9 @@ def distinct_rows(valid: DataFrame) -> DataFrame:
 def deduplicate(valid: DataFrame) -> DataFrame:
     """One row per price quote.
 
-    A row that occurs twice is counted once. About 1.5% of quotes also come
-    as two rows with *different* prices (two lots of the same variety and
-    grade in one market). Picking one of them would be arbitrary, so they are
+    A row that occurs twice is counted once. Just under 2% of quotes also come
+    as two or three rows with *different* prices (several lots of the same
+    variety and grade in one market). Picking one would be arbitrary, so they are
     combined into the range they span: the lowest minimum, the highest
     maximum and the mean of the modal prices. ``source_price_count`` says how
     many different price rows a quote was built from.
