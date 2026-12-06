@@ -17,7 +17,7 @@
       },
       "page_size": {
         "type": "int",
-        "defaultValue": 1000
+        "defaultValue": 5000
       }
     },
     "activities": [

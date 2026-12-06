@@ -83,6 +83,7 @@ SILVER_PRICES = Table(
         modal_price_per_kg decimal(12,4) not null,
         currency string not null,
         source_row_count int not null,
+        source_price_count int not null,
         row_hash string not null,
         _source_file string,
         _ingested_at timestamp

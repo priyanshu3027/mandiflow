@@ -16,8 +16,8 @@ class Settings:
     catalog: str = "mandiflow"
     # Share of a day's rows that may fail validation before the run is stopped.
     max_reject_ratio: float = 0.2
-    # Share of a day's rows that may repeat an earlier row before the run is stopped.
-    max_duplicate_ratio: float = 0.05
+    # Share of a day's rows that may be an exact repeat of another row before the run is stopped.
+    max_duplicate_ratio: float = 0.02
     run_id: str = "manual"
 
     @property
@@ -34,7 +34,7 @@ def parse_args(argv: list[str] | None = None) -> Settings:
     parser.add_argument("--landing-run", required=True)
     parser.add_argument("--catalog", default="mandiflow")
     parser.add_argument("--max-reject-ratio", type=float, default=0.2)
-    parser.add_argument("--max-duplicate-ratio", type=float, default=0.05)
+    parser.add_argument("--max-duplicate-ratio", type=float, default=0.02)
     parser.add_argument("--run-id", default="manual")
     args = parser.parse_args(argv)
     return Settings(

@@ -88,7 +88,9 @@ def run_silver(spark: SparkSession, settings: Settings) -> tables.Change:
     bronze_day = spark.table(tables.BRONZE_PRICES.full_name(settings.catalog)).where(
         _day("ingest_date", settings.arrival_date)
     )
-    refined, rejected = silver_layer.refine(bronze_day)
+    validated = silver_layer.validate(silver_layer.standardise(bronze_day))
+    valid = silver_layer.valid_rows(validated)
+    rejected = silver_layer.rejected_rows(validated)
 
     # Quarantine first: if the run is stopped below, the evidence is already saved.
     tables.replace_day(spark, rejected, quarantine_name, "ingest_date", settings.arrival_date)
@@ -109,19 +111,19 @@ def run_silver(spark: SparkSession, settings: Settings) -> tables.Change:
             f"(limit {settings.max_reject_ratio:.0%}): {reasons}. Silver was not changed."
         )
 
-    # The source itself hardly ever repeats a quote. Many repeats mean the API
-    # pages overlapped, and then other quotes are missing: stop instead of
-    # publishing a day that looks complete and is not.
+    # With correct paging the source never sends the same row twice. Exact
+    # repeats mean the API pages overlapped, and then other rows are missing:
+    # stop instead of publishing a day that looks complete and is not.
     rows_valid = rows_in - rows_rejected
-    rows_distinct = refined.count()
-    duplicates = rows_valid - rows_distinct
-    log.info("silver %s: %d valid rows, %d distinct quotes", settings.arrival_date, rows_valid, rows_distinct)
-    if rows_valid and duplicates / rows_valid > settings.max_duplicate_ratio:
+    repeats = rows_valid - silver_layer.distinct_rows(valid).count()
+    log.info("silver %s: %d valid rows, %d exact repeats", settings.arrival_date, rows_valid, repeats)
+    if rows_valid and repeats / rows_valid > settings.max_duplicate_ratio:
         raise DataQualityError(
-            f"{duplicates} of {rows_valid} valid rows for {settings.arrival_date} repeat another row "
+            f"{repeats} of {rows_valid} valid rows for {settings.arrival_date} repeat another row "
             f"(limit {settings.max_duplicate_ratio:.0%}). The API pages probably overlapped. Silver was not changed."
         )
 
+    refined = silver_layer.to_silver(silver_layer.deduplicate(valid))
     change = tables.merge_day(spark, refined, silver_name, ("price_key",), settings.arrival_date)
     tables.log_load(
         spark,

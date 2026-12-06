@@ -1,6 +1,6 @@
 """Silver: typed, validated, de-duplicated prices in standard units.
 
-    bronze rows -> standardise -> validate -> valid rows -> deduplicate -> silver
+    bronze rows -> standardise -> validate -> valid rows -> combine repeats -> silver
                                          \\-> rejected rows -> quarantine
 
 A row that fails a rule is not dropped: it goes to the quarantine table with
@@ -9,7 +9,7 @@ the reason, so data quality can be measured and a rule can be revisited.
 
 from __future__ import annotations
 
-from pyspark.sql import Column, DataFrame, Window
+from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
 from mandiflow.reference import PRICE_FLOOR_PER_QUINTAL, STATE_ALIASES
@@ -23,6 +23,9 @@ NOT_SPECIFIED = "Not Specified"
 
 # The columns that identify one price quote.
 NATURAL_KEY = ("arrival_date", "state", "district", "market", "commodity", "variety", "grade")
+
+# Everything the source says about a quote. Two rows equal in all of these are the same row twice.
+QUOTE_COLUMNS = (*NATURAL_KEY, "commodity_code", "min_price", "max_price", "modal_price")
 
 MISSING_KEY_FIELD = "MISSING_KEY_FIELD"
 INVALID_DATE = "INVALID_DATE"
@@ -129,29 +132,43 @@ def row_hash() -> Column:
     The upsert compares it to decide whether a row really changed, so that
     re-running a day whose data is the same rewrites nothing.
     """
-    parts = [F.col(c).cast("string") for c in ("commodity_code", "min_price", "max_price", "modal_price")]
-    return F.sha2(F.concat_ws("||", *[F.coalesce(part, F.lit("")) for part in parts]), 256)
+    columns = ("commodity_code", "min_price", "max_price", "modal_price", "source_row_count", "source_price_count")
+    parts = [F.coalesce(F.col(c).cast("string"), F.lit("")) for c in columns]
+    return F.sha2(F.concat_ws("||", *parts), 256)
+
+
+def distinct_rows(valid: DataFrame) -> DataFrame:
+    """Drop rows that are the same row again, counting how often each occurred."""
+    return valid.groupBy(*QUOTE_COLUMNS).agg(
+        F.count(F.lit(1)).alias("_occurrences"),
+        F.max("_ingested_at").alias("_ingested_at"),
+        F.min("_source_file").alias("_source_file"),
+    )
 
 
 def deduplicate(valid: DataFrame) -> DataFrame:
-    """Keep one row per price quote.
+    """One row per price quote.
 
-    The source repeats some quotes, occasionally with different prices. The
-    most recently ingested row wins; ties are broken on the prices so the
-    result does not depend on the order rows happen to be read in.
+    A row that occurs twice is counted once. About 1.5% of quotes also come
+    as two rows with *different* prices (two lots of the same variety and
+    grade in one market). Picking one of them would be arbitrary, so they are
+    combined into the range they span: the lowest minimum, the highest
+    maximum and the mean of the modal prices. ``source_price_count`` says how
+    many different price rows a quote was built from.
     """
-    newest_first = Window.partitionBy(*NATURAL_KEY).orderBy(
-        F.col("_ingested_at").desc(),
-        F.col("modal_price").desc(),
-        F.col("max_price").desc(),
-        F.col("min_price").desc(),
-    )
-    per_key = Window.partitionBy(*NATURAL_KEY)
     return (
-        valid.withColumn("_rank", F.row_number().over(newest_first))
-        .withColumn("source_row_count", F.count("*").over(per_key).cast("int"))
-        .filter(F.col("_rank") == 1)
-        .drop("_rank")
+        distinct_rows(valid)
+        .groupBy(*NATURAL_KEY)
+        .agg(
+            F.max("commodity_code").alias("commodity_code"),
+            F.min("min_price").alias("min_price"),
+            F.max("max_price").alias("max_price"),
+            F.round(F.avg("modal_price"), 2).cast(PRICE_TYPE).alias("modal_price"),
+            F.sum("_occurrences").cast("int").alias("source_row_count"),
+            F.count(F.lit(1)).cast("int").alias("source_price_count"),
+            F.max("_ingested_at").alias("_ingested_at"),
+            F.min("_source_file").alias("_source_file"),
+        )
     )
 
 
@@ -179,6 +196,7 @@ def to_silver(deduplicated: DataFrame) -> DataFrame:
         per_kg("modal_price").alias("modal_price_per_kg"),
         F.lit("INR").alias("currency"),
         "source_row_count",
+        "source_price_count",
         row_hash().alias("row_hash"),
         "_source_file",
         "_ingested_at",

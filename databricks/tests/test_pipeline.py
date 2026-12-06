@@ -168,7 +168,7 @@ def test_duplicate_quotes_are_loaded_once(spark, lakehouse, land):
     assert count(spark, tables.BRONZE_PRICES) == 7
     assert count(spark, tables.SILVER_PRICES) == 5
     assert count(spark, tables.FACT_DAILY_PRICE) == 5
-    assert count(spark, tables.SILVER_PRICES, "source_row_count = 3") == 1
+    assert count(spark, tables.SILVER_PRICES, "source_row_count = 3 and source_price_count = 1") == 1
 
 
 def test_invalid_rows_are_quarantined_and_not_published(spark, lakehouse, land):

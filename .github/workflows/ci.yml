@@ -62,7 +62,7 @@ jobs:
         run: pip install -r requirements-dev.txt
 
       - name: Run the tests on a local Spark session with Delta Lake
-        run: pytest
+        run: pytest -n auto
 
       - name: Build the wheel the Databricks job installs
         run: python -m build --wheel

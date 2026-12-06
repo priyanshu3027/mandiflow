@@ -25,7 +25,7 @@ resources:
         - name: max_reject_ratio
           default: "0.2"
         - name: max_duplicate_ratio
-          default: "0.05"
+          default: "0.02"
 
       environments:
         - environment_key: mandiflow

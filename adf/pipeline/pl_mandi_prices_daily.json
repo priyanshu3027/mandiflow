@@ -11,7 +11,7 @@
       },
       "page_size": {
         "type": "int",
-        "defaultValue": 1000,
+        "defaultValue": 5000,
         "metadata": {
           "description": "Records per API call."
         }

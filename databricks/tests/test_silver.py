@@ -42,6 +42,8 @@ def test_names_are_trimmed_and_keep_their_casing(bronze_rows):
         ("Uttrakhand", "Uttarakhand"),
         ("NCT of Delhi", "Delhi"),
         ("  pondicherry ", "Puducherry"),
+        ("Kerala", "Keralam"),
+        ("Keralam", "Keralam"),
         ("Punjab", "Punjab"),
     ],
 )
@@ -111,20 +113,52 @@ def test_valid_and_rejected_rows_are_separated(bronze_rows):
 
 
 # -- deduplicate ------------------------------------------------------------
-def test_exact_duplicates_collapse_to_one_row(bronze_rows):
+def test_exact_repeats_collapse_to_one_row(bronze_rows):
     refined, _ = silver.refine(bronze_rows([record(), record(), record()]))
 
     rows = refined.collect()
     assert len(rows) == 1
-    assert rows[0]["source_row_count"] == 3
+    assert (rows[0]["source_row_count"], rows[0]["source_price_count"]) == (3, 1)
+    assert rows[0]["modal_price_per_quintal"] == Decimal("2500.00")
 
 
-def test_most_recently_ingested_quote_wins(bronze_rows):
-    refined, _ = silver.refine(bronze_rows([record(modal_price=2450), record(modal_price=2550)]))
+def test_same_quote_with_different_prices_is_combined_into_its_range(bronze_rows):
+    # Real case: Nadiad APMC, Potato, FAQ on 4 Dec 2026 came as these two rows.
+    refined, _ = silver.refine(
+        bronze_rows(
+            [
+                record(min_price=1400, max_price=1800, modal_price=1600),
+                record(min_price=1200, max_price=1600, modal_price=1400),
+            ]
+        )
+    )
 
     rows = refined.collect()
-    assert [row["modal_price_per_quintal"] for row in rows] == [Decimal("2550.00")]
-    assert rows[0]["source_row_count"] == 2
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["min_price_per_quintal"] == Decimal("1200.00")
+    assert row["max_price_per_quintal"] == Decimal("1800.00")
+    assert row["modal_price_per_quintal"] == Decimal("1500.00")
+    assert (row["source_row_count"], row["source_price_count"]) == (2, 2)
+
+
+def test_a_repeated_row_does_not_weigh_twice_in_the_combined_price(bronze_rows):
+    low = {"min_price": 1200, "max_price": 1600, "modal_price": 1400}
+    high = {"min_price": 1400, "max_price": 1800, "modal_price": 1600}
+    refined, _ = silver.refine(bronze_rows([record(**low), record(**low), record(**high)]))
+
+    row = refined.first()
+    assert row["modal_price_per_quintal"] == Decimal("1500.00")
+    assert (row["source_row_count"], row["source_price_count"]) == (3, 2)
+
+
+def test_combining_does_not_depend_on_row_order(bronze_rows):
+    low = record(min_price=1200, max_price=1600, modal_price=1400)
+    high = record(min_price=1400, max_price=1800, modal_price=1600)
+    first, _ = silver.refine(bronze_rows([low, high]))
+    second, _ = silver.refine(bronze_rows([high, low]))
+
+    assert first.first()["row_hash"] == second.first()["row_hash"]
 
 
 def test_different_variety_or_grade_is_a_different_quote(bronze_rows):
@@ -159,9 +193,9 @@ def test_price_key_depends_only_on_the_quote(bronze_rows):
     assert first.first()["row_hash"] != second.first()["row_hash"]
 
 
-def test_row_hash_is_stable_for_unchanged_prices(bronze_rows):
+def test_row_hash_is_stable_for_unchanged_data(bronze_rows):
     first, _ = silver.refine(bronze_rows([record()]))
-    second, _ = silver.refine(bronze_rows([record(), record()]))
+    second, _ = silver.refine(bronze_rows([record()], ingest_date=DAY))
 
     assert first.first()["row_hash"] == second.first()["row_hash"]
 
