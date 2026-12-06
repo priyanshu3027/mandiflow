@@ -34,10 +34,13 @@ resources:
             dependencies:
               - ../dist/*.whl
 
+      # A task fails when a data quality check does; running it again on the
+      # same data would only fail again, so serverless auto-retries are off.
       tasks:
         - task_key: bronze
           description: Landed API pages to bronze, as received.
           environment_key: mandiflow
+          disable_auto_optimization: true
           python_wheel_task:
             package_name: mandiflow
             entry_point: bronze
@@ -62,6 +65,7 @@ resources:
           depends_on:
             - task_key: bronze
           environment_key: mandiflow
+          disable_auto_optimization: true
           python_wheel_task:
             package_name: mandiflow
             entry_point: silver
@@ -72,6 +76,7 @@ resources:
           depends_on:
             - task_key: silver
           environment_key: mandiflow
+          disable_auto_optimization: true
           python_wheel_task:
             package_name: mandiflow
             entry_point: gold
