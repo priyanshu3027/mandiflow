@@ -61,6 +61,14 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
+      # Each test worker starts its own JVM. Resolving the Delta Lake jars once
+      # beforehand keeps the workers from racing to download them.
+      - name: Fetch the Delta Lake jars
+        run: >-
+          python -c "from delta import configure_spark_with_delta_pip;
+          from pyspark.sql import SparkSession;
+          configure_spark_with_delta_pip(SparkSession.builder.master('local[1]')).getOrCreate().stop()"
+
       - name: Run the tests on a local Spark session with Delta Lake
         run: pytest -n auto
 
