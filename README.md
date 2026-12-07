@@ -221,6 +221,22 @@ Of the 21,970 records, 42 were quarantined (all `PRICE_BELOW_FLOOR`), and 327 qu
 - **Day sizes**: from 7,735 quotes on Sunday 15 November to 24,600 on Monday 12 October. A Sunday averages 12,100 quotes, a Thursday 22,400.
 - **Re-run**: 4 December was in the range, so it was loaded a third time, after 58 other days had been merged into the same tables. Again nothing was inserted, updated or deleted.
 
+## Late arrivals
+
+A day after the backfill, the API held 1,742 more records for the sixty days already loaded: 1,737 for 5 December, which had been the newest day when it was loaded, 4 for 4 December and 1 for 28 November. That is the reason the daily trigger loads the day before yesterday again.
+
+28 November to 6 December was then run again, before the trigger was switched on:
+
+| Day | Records at first load | Records now | Quotes inserted | Quotes updated | Quotes deleted |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 28 November | 19,198 | 19,199 | 1 | 0 | 0 |
+| 29 November to 3 December | 103,240 | 103,240 | 0 | 0 | 0 |
+| 4 December | 21,970 | 21,974 | 4 | 0 | 0 |
+| 5 December | 17,336 | 19,073 | 1,557 | 177 | 0 |
+| 6 December | new | 9,001 | 8,977 | | |
+
+The 177 updates are quotes that gained another price row, so their combined prices changed. Bronze now holds 1,217,688 records and `gold.fact_daily_price` 1,193,912 quotes, for 7 October to 6 December.
+
 ## Power BI report
 
 [`powerbi/MandiFlow.pbip`](powerbi/MandiFlow.pbip) is a Power BI project: the semantic model is stored as TMDL and the report as JSON, so both are versioned and reviewed like the rest of the code. The model imports the gold star schema from a Databricks SQL warehouse, with the fact related to its four dimensions. The fact table's columns are hidden, so every number in the report comes from a measure.
