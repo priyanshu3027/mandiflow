@@ -246,7 +246,9 @@ The pictures show the sixty days above.
 
 The report counts 314 commodities where the pipeline counts 315. The source spells one of them both `kutki` and `Kutki`; silver keeps the source's casing, and Power BI compares text without regard to case.
 
-To open it, set the three parameters (*Transform data > Edit parameters*) to your workspace host, the HTTP path of a SQL warehouse and the catalog name, then refresh.
+To open it, set the three parameters (*Transform data > Edit parameters*) to your workspace host, the HTTP path of a SQL warehouse and the catalog name, then refresh. Power BI then asks how to sign in to Databricks; a personal access token (*Settings > Developer > Access tokens* in the workspace) works.
+
+Refreshed from the SQL warehouse, the model loads all 1,183,373 fact rows and every dimension row. With onion in Bihar selected, the five cards show the same average, latest price, change, volatility and market count as the same calculations run in SQL on the gold tables.
 
 ## Tests and CI
 
